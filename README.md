@@ -9,6 +9,12 @@ the apps actually installed. On my headset that got me most of the way, but a fe
 were still broken or annoying. This fork adds the fixes, as one extra script you run after
 OpenPacific's own installer.
 
+![The Oculus Go library on OculusGone: 14 installed apps sorted by Most Recent, with YouTube VR, Artemis and Downloader pinned to the top](docs/images/library.png)
+
+*The library on a real Go running OculusGone: only installed apps, with YouTube VR,
+Artemis (the wheel icon) and Downloader pinned to the top. Captured with
+`adb exec-out screencap -p` and cropped to one eye, so the curve is the real lens view.*
+
 **New here? Start with the step-by-step guide: [docs/GUIDE.md](docs/GUIDE.md).** It covers
 everything, from Meta's official bootloader unlock and Windows drivers, through backing up,
 installing OpenPacific, and applying these fixes, to rolling back to stock.
