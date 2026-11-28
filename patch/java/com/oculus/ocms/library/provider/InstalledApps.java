@@ -1,5 +1,7 @@
 package com.oculus.ocms.library.provider;
 
+import android.app.usage.UsageStats;
+import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -14,8 +16,12 @@ import android.graphics.drawable.Drawable;
 import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -83,21 +89,149 @@ public final class InstalledApps {
 
     private InstalledApps() {}
 
+    // ---- OculusGone additions -----------------------------------------------------
+    // Library tidy-up: show only installed apps (plus a few chosen system ones), sort
+    // them by real usage, and optionally pin favourites to the top.
+    //
+    // Configured at runtime with persistent system properties (comma-separated package
+    // names), so changing them needs no rebuild. As root, e.g.:
+    //   setprop persist.oculusgone.pinned "com.google.android.apps.youtube.vr.oculus,com.limelight.noir"
+    // The library re-reads them every time it is queried.
+    //
+    //   persist.oculusgone.pinned  apps always first in "Most used"/"Recent", in order.
+    //                              Default: empty (no pins).
+    //   persist.oculusgone.keep    system apps that stay visible, always sorted last.
+    //                              Default: Settings, Files, Oculus Browser.
+    //   persist.oculusgone.hide    installed apps to hide anyway. Default: Magisk
+    //                              (OpenPacific reinstalls it on every boot).
+    //
+    // Real usage needs the GET_USAGE_STATS app-op for com.oculus.ocms (granted by
+    // scripts/oculusgone/apply.sh). Without it every app reports zero activity and
+    // only the pins affect the order.
+    private static final String DEFAULT_PINNED = "";
+    private static final String DEFAULT_KEEP =
+        "com.android.settings,com.android.documentsui,com.oculus.browser";
+    private static final String DEFAULT_HIDE = "com.topjohnwu.magisk";
+
+    private static List<String> PINNED = Collections.emptyList();
+    private static Set<String> KEEP_SYSTEM = Collections.emptySet();
+    private static Set<String> HIDE = Collections.emptySet();
+
+    /** android.os.SystemProperties.get(key, def), via reflection (hidden API). */
+    private static String sysprop(String key, String def) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object v = sp.getMethod("get", String.class, String.class).invoke(null, key, def);
+            return v != null ? v.toString() : def;
+        } catch (Throwable t) {
+            return def;
+        }
+    }
+
+    private static List<String> csv(String s) {
+        List<String> out = new ArrayList<String>();
+        for (String p : s.split(",")) {
+            p = p.trim();
+            if (!p.isEmpty() && !out.contains(p)) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    /** Re-read the configuration; called at the start of every query. */
+    static void loadConfig() {
+        PINNED = csv(sysprop("persist.oculusgone.pinned", DEFAULT_PINNED));
+        KEEP_SYSTEM = new HashSet<String>(csv(sysprop("persist.oculusgone.keep", DEFAULT_KEEP)));
+        HIDE = new HashSet<String>(csv(sysprop("persist.oculusgone.hide", DEFAULT_HIDE)));
+    }
+    // Pinned apps get activity values far above anything real, spaced by one day.
+    private static final long PIN_BASE_MS = 100L * 365 * 24 * 3600 * 1000;  // ~100 years
+    private static final long PIN_STEP_MS = 24L * 3600 * 1000;
+
+    /** Should this package appear in the library grid at all? */
+    static boolean visible(PackageManager pm, String pkg) {
+        if (HIDE.contains(pkg)) {
+            return false;
+        }
+        if (PINNED.contains(pkg) || KEEP_SYSTEM.contains(pkg)) {
+            return true;
+        }
+        try {
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            // Show anything the user installed (store or sideloaded). Everything on
+            // /system (including updated system apps) is hidden unless in KEEP_SYSTEM.
+            return (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Last-used and total foreground time per package, from Android's usage stats. */
+    static Map<String, UsageStats> usage(Context ctx) {
+        try {
+            UsageStatsManager usm = (UsageStatsManager) ctx.getSystemService("usagestats");
+            if (usm != null) {
+                Map<String, UsageStats> m =
+                    usm.queryAndAggregateUsageStats(0L, System.currentTimeMillis());
+                if (m != null) {
+                    return m;
+                }
+            }
+        } catch (Throwable ignored) {
+            // No GET_USAGE_STATS app-op: fall back to zero activity (pins still work).
+        }
+        return Collections.emptyMap();
+    }
+
+    /** {recent_activity ms, total_activity ms} for one package. */
+    static long[] activity(String pkg, Map<String, UsageStats> u) {
+        int pin = PINNED.indexOf(pkg);
+        if (pin >= 0) {
+            long v = PIN_BASE_MS - pin * PIN_STEP_MS;
+            return new long[] { System.currentTimeMillis() + v, v };
+        }
+        if (KEEP_SYSTEM.contains(pkg)) {
+            return new long[] { 0L, 0L };
+        }
+        UsageStats s = u.get(pkg);
+        if (s == null) {
+            return new long[] { 0L, 0L };
+        }
+        return new long[] { s.getLastTimeUsed(), s.getTotalTimeInForeground() };
+    }
+    // ---- end OculusGone additions ----------------------------------------------
+
     public static Cursor all(Context ctx) {
         MatrixCursor c = new MatrixCursor(COLS);
         if (ctx == null) {
             return c;
         }
+        loadConfig();
         PackageManager pm = ctx.getPackageManager();
-        Set<String> pkgs = new LinkedHashSet<String>();
-        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), pkgs);
-        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_INFO), pkgs);
-        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(VR_CATEGORY), pkgs);
+        Set<String> found = new LinkedHashSet<String>();
+        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), found);
+        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_INFO), found);
+        collect(pm, new Intent(Intent.ACTION_MAIN).addCategory(VR_CATEGORY), found);
 
+        // Pinned first (so they also get icons before the budget runs out), then the rest.
+        Set<String> pkgs = new LinkedHashSet<String>();
+        for (String p : PINNED) {
+            if (found.contains(p)) {
+                pkgs.add(p);
+            }
+        }
+        for (String p : found) {
+            if (visible(pm, p)) {
+                pkgs.add(p);
+            }
+        }
+
+        Map<String, UsageStats> u = usage(ctx);
         long budget = ICON_BUDGET_BYTES;
         for (String pkg : pkgs) {
             try {
-                budget -= addApp(c, pm, pkg, budget > 0);
+                budget -= addApp(c, pm, pkg, budget > 0, activity(pkg, u));
             } catch (Throwable ignored) {
             }
         }
@@ -109,8 +243,9 @@ public final class InstalledApps {
         if (ctx == null || pkg == null) {
             return c;
         }
+        loadConfig();
         try {
-            addApp(c, ctx.getPackageManager(), pkg, true);
+            addApp(c, ctx.getPackageManager(), pkg, true, activity(pkg, usage(ctx)));
         } catch (Throwable ignored) {
         }
         return c;
@@ -149,8 +284,8 @@ public final class InstalledApps {
     }
 
     /** Adds one row; returns the icon bytes it spent (0 when withIcon is false). */
-    private static int addApp(MatrixCursor c, PackageManager pm, String pkg, boolean withIcon)
-            throws Exception {
+    private static int addApp(MatrixCursor c, PackageManager pm, String pkg, boolean withIcon,
+            long[] act) throws Exception {
         PackageInfo pi = pm.getPackageInfo(pkg, 0);
         ApplicationInfo ai = pi.applicationInfo;
         String label = pkg;
@@ -188,7 +323,7 @@ public final class InstalledApps {
             "",                               // supported_input_devices
             pkg,                              // entitlement_hash (must be non-empty: App() throws on empty)
             "1",                              // app_scoped_user_id (isValid requires non-empty)
-            Long.valueOf(0L),                 // recent_activity
+            Long.valueOf(act[0]),             // recent_activity (ms, last used)
             "NOT_RATED",                      // comfort_rating (bundle rejects UNKNOWN)
             Integer.valueOf(0),               // favorite
             Integer.valueOf(0),               // unseen
@@ -198,7 +333,7 @@ public final class InstalledApps {
             Long.valueOf(0L),                 // min_recommended_version_code
             Long.valueOf(0L),                 // min_required_version_code
             "NONE",                           // microphone_usage
-            Long.valueOf(0L),                 // total_activity
+            Long.valueOf(act[1]),             // total_activity (ms in foreground)
             Long.valueOf(0L),                 // patch_download_size
             Long.valueOf(0L),                 // apk_full_size
             Long.valueOf(0L),                 // obb_full_size

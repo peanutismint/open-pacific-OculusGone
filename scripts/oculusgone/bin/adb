@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# OculusGone: WSL -> Windows adb bridge.
+#
+# WSL2 has no direct USB access, so a Linux adb inside WSL cannot see the headset
+# unless it is attached with usbipd-win. This wrapper instead forwards every call to
+# the Windows adb.exe (which already sees the headset through the Oculus ADB driver),
+# converting LOCAL file paths to Windows paths so push/pull/install work.
+#
+# Used automatically by scripts/oculusgone/*.sh when running under WSL. Point
+# ADB_EXE at adb.exe if it is not on the Windows PATH, e.g.
+#   export ADB_EXE="/mnt/c/Users/<you>/AppData/Local/Android/Sdk/platform-tools/adb.exe"
+set -u
+ADB_EXE="${ADB_EXE:-$(command -v adb.exe 2>/dev/null || true)}"
+if [ -z "$ADB_EXE" ]; then
+  echo "oculusgone adb bridge: adb.exe not found on PATH; set ADB_EXE" >&2
+  exit 127
+fi
+
+win() { wslpath -w "$(realpath -m -- "$1")"; }
+
+args=("$@")
+# Find the subcommand index (skip global options such as -s SERIAL, -d, -e).
+i=0
+while [ $i -lt ${#args[@]} ]; do
+  case "${args[$i]}" in
+    -s|-t|-H|-P|-L) i=$((i + 2)) ;;
+    -*) i=$((i + 1)) ;;
+    *) break ;;
+  esac
+done
+sub="${args[$i]:-}"
+
+# Collect positional (non-option) argument indexes after the subcommand.
+pos=()
+j=$((i + 1))
+while [ $j -lt ${#args[@]} ]; do
+  case "${args[$j]}" in
+    -*) ;;
+    *) pos+=("$j") ;;
+  esac
+  j=$((j + 1))
+done
+
+case "$sub" in
+  push)       # all but the last positional are local sources
+    n=${#pos[@]}
+    for ((k = 0; k < n - 1; k++)); do idx=${pos[$k]}; args[$idx]="$(win "${args[$idx]}")"; done ;;
+  pull)       # the last positional is the local destination (when given)
+    n=${#pos[@]}
+    if [ "$n" -ge 2 ]; then idx=${pos[$((n - 1))]}; args[$idx]="$(win "${args[$idx]}")"; fi ;;
+  install|install-multiple|sideload)
+    for idx in "${pos[@]}"; do args[$idx]="$(win "${args[$idx]}")"; done ;;
+esac
+
+# Stop Git-for-Windows style path mangling and pass through exit status.
+MSYS_NO_PATHCONV=1 "$ADB_EXE" "${args[@]}"

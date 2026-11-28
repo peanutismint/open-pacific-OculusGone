@@ -1,0 +1,9 @@
+# Scripts run under bash/python in Linux, macOS or WSL. Force LF line endings so a
+# Windows checkout (git core.autocrlf=true) does not turn them into CRLF, which makes
+# bash fail with errors like  $'\r': command not found.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.rc text eol=lf
+*.java text eol=lf
+hosts text eol=lf

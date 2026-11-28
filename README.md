@@ -1,6 +1,79 @@
-# OpenPacific
+# OpenPacific: OculusGone edition
 
-[![lint](https://github.com/Poket-Jony/open-pacific/actions/workflows/lint.yml/badge.svg)](https://github.com/Poket-Jony/open-pacific/actions/workflows/lint.yml)
+**A fork of [OpenPacific](https://github.com/Poket-Jony/open-pacific) by Poket-Jony
+(MIT licence), with fixes from getting it working day to day on a real Oculus Go.**
+
+OpenPacific does the hard part: it makes the Go's stock Home boot and run fully offline,
+with no Meta account, no first-time setup and no phone-home, and fills the library from
+the apps actually installed. On my headset that got me most of the way, but a few things
+were still broken or annoying. This fork adds the fixes, as one extra script you run after
+OpenPacific's own installer.
+
+**New here? Start with the step-by-step guide: [docs/GUIDE.md](docs/GUIDE.md).** It covers
+everything, from Meta's official bootloader unlock and Windows drivers, through backing up,
+installing OpenPacific, and applying these fixes, to rolling back to stock.
+
+## What this fork changes, and why
+
+| Problem on stock OpenPacific | Cause | Fix in this fork |
+| --- | --- | --- |
+| **2D apps (Artemis, Downloader, any sideloaded phone app) open and drop straight back to Home** | If Oculus TV was installed from the store, the shell launches every 2D app through it. Oculus TV checks the shell's signature and OSIG, and rejects OpenPacific's re-signed shell. Oculus TV lives on `/data`, so OpenPacific's image build never patches it. | `scripts/oculusgone/patch_oculus_tv.sh` trust-patches Oculus TV (OpenPacific's own trust flip, plus `isVrRunnable()` returning true) and reinstalls it. Skipped if Oculus TV isn't installed. |
+| **Even then, Oculus TV opens its launcher but the app freezes** ("Insufficient privileges to use this API") | `VrDesktopService`, the system service that actually starts 2D apps inside Oculus TV, only accepts callers signed with Meta's Oculus TV certificate. The re-signed Oculus TV fails that check. | `apply.sh` applies OpenPacific's trust flip to `VrDesktopService.odex` (the same method OpenPacific uses on its neighbour `VrDesktopPanelApp`) and swaps that one file into `/system`. 2D apps then open on the virtual screen again, as on stock. |
+| **Library cluttered** with Calendar, Clock, Contacts, Search, Magisk and a dozen Oculus system components | OpenPacific lists every package with a launcher entry. | The library now shows only apps you installed (store or sideloaded), plus Settings, Files and Oculus Browser at the bottom. Nothing is uninstalled, the rest is just hidden. |
+| **"Most used" and "Recent" sorting never change** | OpenPacific reports zero activity for every app. | The library reads real last-used and total-use times from Android's usage stats. `apply.sh` grants the needed permission. |
+| **"Point your controller forward and hold the Oculus button" prompt** on every wake | The wake-up dialog setting. | `apply.sh` sets `persist.ovr.wakeupdialog.enable=false`. |
+| Scripts fail on Windows with `$'\r': command not found` | Git for Windows checks files out with CRLF line endings. | `.gitattributes` forces LF line endings. |
+| On Windows, WSL's `adb` can't see the headset without usbipd | WSL2 has no direct USB access. | `scripts/oculusgone/bin/adb` lets the OculusGone scripts use Windows' own `adb.exe` from WSL. |
+
+Also: `scripts/oculusgone/backup.sh` backs up every partition except userdata, read-only,
+and checks each image's size so a dropped USB connection can't leave a silently broken
+backup. The GitHub Actions lint workflow is removed from this fork.
+
+### Pinning apps to the top of the library
+
+You can pin favourite apps so they always sit first in the "Most used" and "Recent" sorts,
+in the order you list them. **No apps are pinned by default.** Pins are a setting on the
+headset, so changing them needs no rebuild:
+
+```sh
+adb root
+adb shell setprop persist.oculusgone.pinned "com.google.android.apps.youtube.vr.oculus,com.limelight.noir"
+```
+
+Or pass `PINNED="pkg1,pkg2"` to `apply.sh`. To find package names, run
+`adb shell pm list packages -3`. Two more settings work the same way:
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `persist.oculusgone.pinned` | Apps always at the top, in order | empty (no pins) |
+| `persist.oculusgone.keep` | System apps that stay visible, always at the bottom | Settings, Files, Oculus Browser |
+| `persist.oculusgone.hide` | Installed apps to hide anyway | Magisk (OpenPacific reinstalls it on every boot) |
+
+Pins work by giving those apps activity values far above any real ones, so when you sort
+by name the list is simply alphabetical.
+
+### Tested on
+
+One Oculus Go (32 GB) running Meta's official unlocked build `user-20480400000200000`, with
+a Windows 11 PC and WSL2 Ubuntu. Tested apps: YouTube VR, Artemis, Downloader, Plex VR.
+`apply.sh` was run end to end on that headset after OpenPacific was installed.
+
+### Known limitations
+
+- **Store-licensed apps that check their purchase online** (Virtual Desktop, for one)
+  report missing store credentials, because Meta's servers are blocked. They still work
+  on the stock slot.
+- Everything in OpenPacific's "Scope" section below still applies, including its
+  security note: signature checks on the device are deliberately weakened, so only
+  install apps you trust.
+- **Never pair the headset with the Meta Horizon phone app** once it is unlocked. There
+  are reports that this triggers a factory reset on unlocked headsets.
+
+The rest of this README is OpenPacific's original documentation.
+
+---
+
+# OpenPacific
 
 **OpenPacific revives the discontinued Oculus Go: its stock Home boots and runs
 entirely offline and lists the apps you actually have installed.**

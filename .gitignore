@@ -59,3 +59,10 @@ downloads/
 
 # Third-party build tools are downloaded by scripts/fetch_tools.sh, never vendored.
 tools/
+
+# OculusGone: partition backups (device-unique calibration data and your serial
+# number) and logcat captures (they can contain a live Meta access token).
+backups/
+recon/
+*.logcat
+logcat*.txt
