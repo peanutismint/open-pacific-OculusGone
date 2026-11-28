@@ -3,6 +3,24 @@
 **A fork of [OpenPacific](https://github.com/Poket-Jony/open-pacific) by Poket-Jony
 (MIT licence), with fixes from getting it working day to day on a real Oculus Go.**
 
+> **What this is for:** keeping your Oculus Go useful as a simple media and 2D-app
+> headset, without a Meta account, without it phoning home, and without it ever locking
+> up on the "three dots" again. Think YouTube VR, your own videos, a web browser,
+> and Android apps you install yourself, all on one tidy home screen.
+>
+> **What it won't do:** make the Go modern. It runs Android 7.1 from 2018, so most
+> current streaming apps, such as Disney+ or HBO Max (Max), probably won't install or
+> play, because they need a newer Android and newer copy
+> protection than the Go has. The Meta store is gone for good too.
+>
+> **The workaround for modern streaming:** stream your computer's screen to the Go
+> instead. Run [Sunshine](https://github.com/LizardByte/Sunshine) or
+> [Apollo](https://github.com/ClassicOldSong/Apollo) on your PC, and
+> [Artemis](https://github.com/ClassicOldSong/moonlight-android) or
+> [Moonlight](https://moonlight-stream.org/) on the Go. Anything that plays on your PC,
+> including streaming sites in a browser, then plays on a big virtual screen in the
+> headset. That's what this fork was built and tested around.
+
 OpenPacific does the hard part: it makes the Go's stock Home boot and run fully offline,
 with no Meta account, no first-time setup and no phone-home, and fills the library from
 the apps actually installed. On my headset that got me most of the way, but a few things
@@ -69,6 +87,17 @@ a Windows 11 PC and WSL2 Ubuntu. Tested apps: YouTube VR, Artemis, Downloader, P
 - **Store-licensed apps that check their purchase online** (Virtual Desktop, for one)
   report missing store credentials, because Meta's servers are blocked. They still work
   on the stock slot.
+- **Modern streaming apps** (Disney+, Max and similar) are unlikely to work: they need a
+  newer Android version and DRM than the Go's Android 7.1. Stream from a PC with
+  Artemis or Moonlight instead (see the top of this page).
+- **Take Photo (Sharing menu) and the Gallery don't work.** Take Photo creates its
+  folder but saves nothing, and Gallery won't open. Probably another signature check
+  against the re-signed shell, not yet investigated. For screenshots, use
+  `adb exec-out screencap -p > shot.png` from a PC (you get both eyes side by side).
+- **Some apps show their package name instead of a title** in the library (for example
+  `com.AOGames.FireFight`), because the library reads labels directly from Android.
+- **Nothing from the Meta store can be downloaded or re-downloaded.** Apps already
+  installed keep working. Back up APKs you care about before any factory reset.
 - Everything in OpenPacific's "Scope" section below still applies, including its
   security note: signature checks on the device are deliberately weakened, so only
   install apps you trust.
