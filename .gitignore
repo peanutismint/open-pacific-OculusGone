@@ -66,3 +66,6 @@ backups/
 recon/
 *.logcat
 logcat*.txt
+
+# OculusGone: stock APKs you supply for apply.sh step 4 (Meta binaries, never commit)
+vendor/
