@@ -135,4 +135,13 @@ done
 cp "$IN" "$WORK/unsigned.apk"
 zip -q -d "$WORK/unsigned.apk" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' >/dev/null 2>&1 || true
 (cd "$WORK/dex" && for name in "${hits[@]}"; do zip -q -9 "$WORK/unsigned.apk" "$name.dex"; done)
+# Oculus Browser only: blank the start page's Meta section instead of "No Internet".
+# resources.pak is stored uncompressed, and must stay that way (-0).
+if unzip -Z1 "$IN" 2>/dev/null | grep -x assets/resources.pak >/dev/null; then
+  mkdir -p "$WORK/pak"
+  unzip -q -o "$IN" assets/resources.pak -d "$WORK/pak"
+  if python3 "$ROOT/scripts/oculusgone/ntp_no_internet.py" "$WORK/pak/assets/resources.pak"; then
+    (cd "$WORK/pak" && zip -q -0 "$WORK/unsigned.apk" assets/resources.pak)
+  fi
+fi
 sign_apk "$WORK/unsigned.apk" "$OUT"
